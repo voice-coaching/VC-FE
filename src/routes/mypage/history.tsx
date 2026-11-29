@@ -5,7 +5,6 @@ import {
   visibleHistoryItems,
   type HistoryContentKind,
 } from "@/lib/history-visibility";
-import { DirectHistory } from "@/components/direct-history";
 
 import { SkeletonBlock } from "@/components/skeleton-block";
 import { NotebookPen } from "lucide-react";
@@ -409,9 +408,6 @@ export default function LearningHistory() {
             >
               {loadingMore ? "불러오는 중…" : "이전 기록 더 확인하기"}
             </button>
-          ) : null}
-          {filterValue === undefined ? (
-            <DirectHistory key={String(userId)} />
           ) : null}
         </div>
       </div>

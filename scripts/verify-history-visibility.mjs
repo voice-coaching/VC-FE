@@ -41,63 +41,12 @@ const feedbackResult = {
     harnessManifestSha256: "d".repeat(64),
   },
 };
-const candidate = {
-  candidateId: "a".repeat(64) + ":candidate-0",
-  evidenceIds: [],
-  expectedPhone: "k",
-  observedCandidate: "t",
-  expectedRole: "onset",
-  roleSemantics: "FROZEN_G2P_EXPECTED_PHONE_ROLE",
-  repetitionCount: 1,
-  claimScope: "MODEL_OBSERVATION_NOT_CONFIRMED_ARTICULATION",
-  disposition: "PRONUNCIATION_REVIEW",
-  presentationState: "CLEAR_CONTRAST",
-  facts: [],
-  guidance: {
-    guidanceId: "practice",
-    revision: "basic-practice-v1",
-    scope: "GENERAL_TARGET_PRACTICE_NOT_PERSONAL_CAUSE",
-    action: "천천히",
-    practice: "반복",
-    selfCheck: "확인",
-  },
-};
-const itemResult = structuredClone(feedbackResult);
-delete itemResult.coaching.feedback;
-itemResult.coaching.items.push({
-  candidate,
-  expression: {
-    explanation: "관측",
-    action: "교정 연습",
-    practice: "반복",
-    selfCheck: "확인",
-  },
-});
-const direct = [
-  feedbackResult,
-  itemResult,
-  {
-    ...feedbackResult,
-    decision: {
-      status: "SYSTEM_FAILURE",
-      reason_code: "SYSTEM_ANALYSIS_FAILURE",
-      stage: "alignment",
-    },
-    failure: "CANONICAL_ANALYSIS_FAILED",
-    coaching: { generationStatus: "NOT_DISPATCHED", items: [] },
-  },
-].map((result, i) => ({
-  jobId: `00000000-0000-4000-8000-00000000000${i + 3}`,
-  scriptText: ["문구 리포트", "교정 항목 리포트", "실패 리포트"][i],
-  result,
-  storageStatus: "SAVED",
-}));
 try {
   for (const scenario of [
     "list",
     "classification-failure",
     "empty",
-    "direct",
+    "filter-navigation",
     "detail-retry",
     "pagination",
   ]) {
@@ -130,7 +79,10 @@ try {
           onboardingCompleted: true,
         });
       if (path === "/api/direct-analysis-history")
-        return ok(scenario === "direct" ? direct : []);
+        return route.fulfill({
+          status: 503,
+          body: "Direct history must not be requested",
+        });
       if (path === "/api/users/me/training-sessions") {
         const page = Number(url.searchParams.get("page"));
         const items =
@@ -252,7 +204,7 @@ try {
     await page.goto(base + "/mypage/history");
     if (scenario === "empty")
       await page
-        .getByText("아직 저장된 학습 기록이 없어요.", { exact: true })
+        .getByText("아직 연습 기록이 없어요", { exact: true })
         .waitFor();
     else await page.getByRole("link", { name: /완료 기록 319/ }).waitFor();
     if (scenario !== "empty") {
@@ -291,18 +243,18 @@ try {
         2,
       );
     }
-    if (scenario === "direct") {
-      await page
-        .getByRole("strong")
-        .filter({ hasText: "문구 리포트" })
-        .waitFor();
-      await page
-        .getByRole("strong")
-        .filter({ hasText: "교정 항목 리포트" })
-        .waitFor();
+    if (scenario === "filter-navigation") {
+      await page.getByRole("button", { name: "내 문장", exact: true }).click();
+      await page.getByRole("link", { name: /완료 기록 319/ }).waitFor();
       assert.equal(
-        await page.getByText("실패 리포트", { exact: true }).count(),
-        0,
+        await page.locator('a[href^="/mypage/history/"]').count(),
+        2,
+      );
+      await page.getByRole("button", { name: "전체", exact: true }).click();
+      await page.getByRole("link", { name: /완료 기록 292/ }).waitFor();
+      assert.equal(
+        await page.locator('a[href^="/mypage/history/"]').count(),
+        7,
       );
     }
     if (scenario === "pagination") {
@@ -327,6 +279,21 @@ try {
       assert.equal(detailReads, 2);
       assert(calls.includes("/api/v3/analyses/88"));
     }
+    assert.equal(
+      calls.filter((path) => path === "/api/direct-analysis-history").length,
+      0,
+      "history must not request the independent direct-analysis list",
+    );
+    assert.equal(
+      await page.getByRole("region", { name: "새 음성 분석 기록" }).count(),
+      0,
+    );
+    assert.equal(
+      await page
+        .getByText("새 음성 분석 기록을 불러오지 못했어요.", { exact: false })
+        .count(),
+      0,
+    );
     assert.deepEqual(errors, []);
     console.log("PASS", scenario);
     await context.close();
