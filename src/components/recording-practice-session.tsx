@@ -597,9 +597,11 @@ export function RecordingPracticeSession({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recovery.ready, recovery.error, recovery.capture]);
 
-  function supportsNewsDirect(capabilities: AnalysisCapabilities) {
-    return Boolean(directAnalysisEnabled && onAnalysisAdmitted && !workflow && !courseId && !resolvedCourseStepId &&
-      sentenceIndex != null && content.contentType === "NEWS" && capabilities.newsDirectRequests);
+  function supportsDirectPractice(capabilities: AnalysisCapabilities) {
+    if (!directAnalysisEnabled || !onAnalysisAdmitted || workflow || sentenceIndex == null ||
+        analysisLearningFocus !== "PRONUNCIATION") return false;
+    return capabilities.sentenceDirectRequests ??
+      Boolean(content.contentType === "NEWS" && !courseId && !resolvedCourseStepId && capabilities.newsDirectRequests);
   }
 
   async function getAnalysisCapabilities() {
@@ -607,9 +609,9 @@ export function RecordingPracticeSession({
     const cached = readUserClientCache<AnalysisCapabilities>(
       userId, cacheResources.analysisCapabilities, CLIENT_CACHE_LIVE_MAX_AGE_MS);
     const capabilities = capabilitiesRef.current ??
-      (cached && (cached.analysisRequests === "CONFIGURED" || supportsNewsDirect(cached))
+      (cached && (cached.analysisRequests === "CONFIGURED" || supportsDirectPractice(cached))
         ? cached : await api.training.getAnalysisCapabilities());
-    const direct = supportsNewsDirect(capabilities);
+    const direct = supportsDirectPractice(capabilities);
     if (!direct && workflow?.analysisScope !== null)
       await requireAnalysisScope(
         workflow?.analysisScope ??
@@ -1114,7 +1116,7 @@ export function RecordingPracticeSession({
             `녹음은 ${Math.floor(capabilities.maximumDurationMs / 1_000)}초 이내여야 합니다.`,
           );
         }
-        const prepared = await (supportsNewsDirect(capabilities)
+        const prepared = await (supportsDirectPractice(capabilities)
           ? prepareDirectAudio(recorder.blob).then(wav => ({...wav, mimeType: "audio/wav", extension: "wav"}))
           : prepareAudioForAnalysis(
           recorder.blob,
@@ -1171,7 +1173,7 @@ export function RecordingPracticeSession({
         })),
       );
       assertOwner();
-      if (supportsNewsDirect(capabilities)) {
+      if (supportsDirectPractice(capabilities)) {
         await attempt.pinNewsDirect();
         await submitRegisteredNews(attempt, capabilities);
         return;

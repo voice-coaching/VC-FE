@@ -496,6 +496,7 @@ export interface AnalysisCapabilities {
   recordingUpload: "CONFIGURED" | "NOT_CONFIGURED";
   analysisRequests: "CONFIGURED" | "NOT_CONFIGURED";
   newsDirectRequests?: boolean;
+  sentenceDirectRequests?: boolean;
   supportedLearningFocuses: LearningFocus[];
   acceptedAudioMimeTypes: string[];
   acceptedVideoMimeTypes: string[];
