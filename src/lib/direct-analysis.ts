@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { canonicalScoreSchema } from "./canonical-score";
 import { candidateSchema } from "./canonical-analysis";
-import { ApiError, createHttpClient } from "./api/client";
+import { ApiError, createHttpClient, parseRetryAfter } from "./api/client";
 
 export const directAnalysisEnabled =
   process.env.NEXT_PUBLIC_DIRECT_ANALYSIS_ENABLED !== "false";
@@ -131,6 +131,13 @@ async function response(reply: Response) {
       INVALID_ATTEMPT_ID: "분석 요청 정보를 다시 만들어 주세요.",
       INVALID_METADATA: "분석 요청 정보가 올바르지 않습니다.",
       INVALID_HISTORY_LINK_DIGEST: "학습 이력 연결 정보를 다시 만들어 주세요.",
+      CORE_NOT_READY:
+        "분석 서버가 준비 중입니다. 잠시 후 같은 녹음으로 다시 시도해 주세요.",
+      UPLOAD_CAPACITY_EXCEEDED:
+        "현재 업로드 요청이 많습니다. 잠시 후 같은 녹음으로 다시 시도해 주세요.",
+      CAPACITY_EXCEEDED:
+        "분석 대기열이 가득 찼습니다. 잠시 후 같은 녹음으로 다시 시도해 주세요.",
+      SPOOL_FULL: "분석 서버의 저장 공간이 가득 차 녹음을 접수할 수 없습니다.",
     };
     const message = code.success ? messages[code.data.code] : undefined;
     throw new ApiError(
@@ -138,6 +145,8 @@ async function response(reply: Response) {
         `분석 서버 응답 오류 (${reply.status}). 잠시 후 다시 확인해 주세요.`,
       reply.status,
       code.success ? code.data.code : "DIRECT_ANALYSIS_ERROR",
+      undefined,
+      parseRetryAfter(reply.headers.get("Retry-After")),
     );
   }
   return directViewSchema.parse(await reply.json());

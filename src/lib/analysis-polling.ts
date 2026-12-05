@@ -37,7 +37,7 @@ function transient(error: unknown): error is ApiError {
 function aborted() {
   return new ApiError("요청을 취소했습니다.", 499, "REQUEST_ABORTED");
 }
-function pause(ms: number, signal: AbortSignal) {
+export function pause(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     if (signal.aborted) {
       reject(signal.reason ?? aborted());

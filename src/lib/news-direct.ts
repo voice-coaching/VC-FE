@@ -5,6 +5,7 @@ import {
   getAuthSessionVersion,
 } from "./api/client";
 import type { AnalysisConsentInput, Id } from "./api/types";
+import { pause } from "./analysis-polling";
 import {
   directResultSchema,
   findDirect,
@@ -46,6 +47,37 @@ async function digest(bytes: ArrayBuffer) {
     b.toString(16).padStart(2, "0"),
   ).join("");
 }
+
+async function findNewsAttempt(attemptId: string, signal: AbortSignal) {
+  try {
+    return await findDirect(attemptId, signal);
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      error.status === 404 &&
+      error.code === "NOT_FOUND"
+    )
+      return null;
+    throw error;
+  }
+}
+
+function canRetryAdmission(error: unknown) {
+  if (!(error instanceof ApiError)) return false;
+  if (error.status === 429)
+    return [
+      "CAPACITY_EXCEEDED",
+      "UPLOAD_CAPACITY_EXCEEDED",
+      "DIRECT_ANALYSIS_ERROR",
+    ].includes(error.code);
+  if (error.status === 503 && error.code === "CORE_NOT_READY") return true;
+  return (
+    [502, 503, 504].includes(error.status) &&
+    error.code === "DIRECT_ANALYSIS_ERROR"
+  );
+}
+
+const admissionRetryDelays = [3_000, 6_000, 12_000, 15_000];
 
 export async function submitNewsSentence(
   session: Id,
@@ -92,36 +124,48 @@ export async function submitNewsSentence(
       "NEWS_DIRECT_FAILED",
     );
   // A retry first looks up the durable server-issued attempt, including after the POST response was lost.
-  let view;
-  try {
-    view = await findDirect(grant.attemptId, signal);
-  } catch (reason) {
-    if (!(reason instanceof ApiError) || reason.status !== 404) throw reason;
+  let view = await findNewsAttempt(grant.attemptId, signal);
+  if (!view) {
     if (!blob || (await digest(await blob.arrayBuffer())) !== grant.audioSha256)
       throw new ApiError(
         "등록한 원본 녹음을 확인할 수 없습니다. 이 문장을 다시 녹음해 주세요.",
         409,
         "NEWS_DIRECT_FAILED",
       );
-    check();
-    try {
-      view = await submitDirect(
-        blob,
-        script,
-        Number(content),
-        grant.attemptId,
-        grant.historyClaim,
-        signal,
-      );
-    } catch (error) {
+    const deadline = Date.now() + 45_000;
+    for (let attempt = 0; !view; attempt++) {
       check();
-      if (error instanceof ApiError && error.status < 500) throw error;
-      // The AI server may have committed the upload before the acknowledgement was lost.
       try {
-        view = await findDirect(grant.attemptId, signal);
-      } catch {
+        view = await submitDirect(
+          blob,
+          script,
+          Number(content),
+          grant.attemptId,
+          grant.historyClaim,
+          signal,
+        );
+      } catch (error) {
         check();
-        throw error;
+        if (
+          error instanceof ApiError &&
+          error.status < 500 &&
+          error.status !== 429
+        )
+          throw error;
+        const backoff = admissionRetryDelays[attempt];
+        const delay = Math.max(
+          backoff ?? 0,
+          error instanceof ApiError ? (error.retryAfterMs ?? 0) : 0,
+        );
+        const retry =
+          backoff !== undefined &&
+          canRetryAdmission(error) &&
+          delay <= deadline - Date.now();
+        if (retry) await pause(delay, signal);
+        check();
+        // Only the origin's explicit NOT_FOUND permits another upload of this exact WAV.
+        view = await findNewsAttempt(grant.attemptId, signal);
+        if (!view && (!retry || Date.now() >= deadline)) throw error;
       }
     }
   }

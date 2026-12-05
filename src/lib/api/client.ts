@@ -21,7 +21,7 @@ export class ApiError extends Error {
   }
 }
 
-function retryAfter(value: string | null): number | undefined {
+export function parseRetryAfter(value: string | null): number | undefined {
   if (!value) return undefined;
   const ms = /^\d+$/.test(value)
     ? Number(value) * 1_000
@@ -600,7 +600,7 @@ export function createHttpClient(
           response.status,
           payload?.code ?? response.headers.get("x-error-code") ?? "API_ERROR",
           payload?.data,
-          retryAfter(response.headers.get("retry-after")),
+          parseRetryAfter(response.headers.get("retry-after")),
           response.ok ? undefined : response.status,
           captureApiErrorDiagnostics(
             fetchOptions.method ?? "GET",
