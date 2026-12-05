@@ -61,6 +61,7 @@ import {
 type SentenceResult = {
   result?: AnalysisResult;
   error?: string;
+  recordingRequired?: boolean;
   reading?: boolean;
 };
 
@@ -118,6 +119,7 @@ export function SentencePracticeSequence(props: PracticeSessionProps) {
     };
   }, []);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [failedSubmissionIndex, setFailedSubmissionIndex] = useState<number | null>(null);
   const [submissionFailure, setSubmissionFailure] = useState<unknown>(null);
   const [submissionRetry, setSubmissionRetry] = useState(0);
   const capture = useAuthenticatedSentenceCapture(items, admissions, {
@@ -220,6 +222,7 @@ export function SentencePracticeSequence(props: PracticeSessionProps) {
             [index]: {
               ...current[index],
               reading: false,
+              recordingRequired: reason instanceof ApiError && reason.code === "NEWS_DIRECT_FAILED",
               error:
                 reason instanceof Error
                   ? reason.message
@@ -397,6 +400,7 @@ export function SentencePracticeSequence(props: PracticeSessionProps) {
         onSubmissionError={(message, reason) => {
           setSubmissionError(message);
           setSubmissionFailure(reason);
+          setFailedSubmissionIndex(reason instanceof ApiError && reason.code === "NEWS_DIRECT_FAILED" ? index : null);
         }}
         onAnalysisAdmitted={(admission) => accept(index, admission)}
       />
@@ -512,10 +516,12 @@ export function SentencePracticeSequence(props: PracticeSessionProps) {
               onClick={() => {
                 setSubmissionError(null);
                 setSubmissionFailure(null);
-                setSubmissionRetry((value) => value + 1);
+                if (failedSubmissionIndex != null) retake(failedSubmissionIndex);
+                else setSubmissionRetry((value) => value + 1);
+                setFailedSubmissionIndex(null);
               }}
             >
-              같은 녹음으로 접수 다시 시도
+              {failedSubmissionIndex != null ? "이 문장 다시 녹음" : "같은 녹음으로 접수 다시 시도"}
             </button>
           </div>
         )}
@@ -531,9 +537,9 @@ export function SentencePracticeSequence(props: PracticeSessionProps) {
                     type="button"
                     className="design-action"
                     disabled={results[index].reading}
-                    onClick={() => observe(index, admissions[index]!)}
+                    onClick={() => results[index].recordingRequired ? retake(index) : observe(index, admissions[index]!)}
                   >
-                    기존 분석 상태 다시 확인
+                    {results[index].recordingRequired ? "이 문장 다시 녹음" : "기존 분석 상태 다시 확인"}
                   </button>
                 </div>
               ) : null,

@@ -495,6 +495,7 @@ export interface VoiceRecording {
 export interface AnalysisCapabilities {
   recordingUpload: "CONFIGURED" | "NOT_CONFIGURED";
   analysisRequests: "CONFIGURED" | "NOT_CONFIGURED";
+  newsDirectRequests?: boolean;
   supportedLearningFocuses: LearningFocus[];
   acceptedAudioMimeTypes: string[];
   acceptedVideoMimeTypes: string[];
@@ -695,6 +696,7 @@ export interface TrainingHistoryDetail {
     id: Id;
     transcript: string | null;
     overallScore: number | null;
+    newsDirect?: boolean;
   };
   segments: Array<{
     sequenceNo: number;

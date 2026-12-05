@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { canonicalScoreSchema } from "./canonical-score";
 import { candidateSchema } from "./canonical-analysis";
-import { createHttpClient } from "./api/client";
+import { ApiError, createHttpClient } from "./api/client";
 
 export const directAnalysisEnabled =
   process.env.NEXT_PUBLIC_DIRECT_ANALYSIS_ENABLED !== "false";
@@ -133,9 +133,11 @@ async function response(reply: Response) {
       INVALID_HISTORY_LINK_DIGEST: "학습 이력 연결 정보를 다시 만들어 주세요.",
     };
     const message = code.success ? messages[code.data.code] : undefined;
-    throw new Error(
+    throw new ApiError(
       message ||
         `분석 서버 응답 오류 (${reply.status}). 잠시 후 다시 확인해 주세요.`,
+      reply.status,
+      code.success ? code.data.code : "DIRECT_ANALYSIS_ERROR",
     );
   }
   return directViewSchema.parse(await reply.json());

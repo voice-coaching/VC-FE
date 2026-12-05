@@ -16,6 +16,8 @@ export type SentencePracticeItem = {
 };
 
 export type SentenceAnalysisAdmission = {
+  directJobId?: string;
+  directAttemptId?: string;
   sessionId: Id;
   recordingId: Id;
   analysisId: Id;
@@ -80,7 +82,13 @@ export function appendSentenceAdmission(
   const previous = current[index];
   if (
     previous &&
-    ["sessionId", "recordingId", "analysisId"].every(
+    [
+      "sessionId",
+      "recordingId",
+      "analysisId",
+      "directJobId",
+      "directAttemptId",
+    ].every(
       (key) =>
         String(previous[key as keyof SentenceAnalysisAdmission]) ===
         String(admission[key as keyof SentenceAnalysisAdmission]),
@@ -118,6 +126,8 @@ export function releaseSentenceAdmission(
 }
 
 export function readSentenceAdmissions(raw: unknown, count: number) {
+  const uuid =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (raw == null) return [];
   if (
     !Array.isArray(raw) ||
@@ -125,10 +135,13 @@ export function readSentenceAdmissions(raw: unknown, count: number) {
     raw.some(
       (row) =>
         row != null &&
-        [row.sessionId, row.recordingId, row.analysisId].some(
+        ([row.sessionId, row.recordingId, row.analysisId].some(
           (id) =>
             !/^[1-9]\d*$/.test(String(id)) || !Number.isSafeInteger(Number(id)),
-        ),
+        ) ||
+          ((row.directJobId !== undefined ||
+            row.directAttemptId !== undefined) &&
+            !(uuid.test(row.directJobId) && uuid.test(row.directAttemptId)))),
     ) ||
     new Set(raw.filter(Boolean).map((row) => String(row.sessionId))).size !==
       raw.filter(Boolean).length

@@ -65,6 +65,9 @@ import { splitSentences } from "@/lib/sentences";
 import { useRecordingDiscardGuard } from "@/hooks/use-recording-discard-guard";
 import { getAuthenticatedUserId } from "@/lib/auth-session";
 import { TrainingRecoveryAttempt } from "@/lib/training-recovery-attempt";
+import { submitNewsSentence } from "@/lib/news-direct";
+import { prepareDirectAudio } from "@/lib/direct-audio";
+import { directAnalysisEnabled } from "@/lib/direct-analysis";
 import { useTrainingRecovery } from "@/hooks/use-training-recovery";
 import { cacheResources } from "@/lib/cache-resources";
 import {
@@ -594,8 +597,20 @@ export function RecordingPracticeSession({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recovery.ready, recovery.error, recovery.capture]);
 
+  function supportsNewsDirect(capabilities: AnalysisCapabilities) {
+    return Boolean(directAnalysisEnabled && onAnalysisAdmitted && !workflow && !courseId && !resolvedCourseStepId &&
+      sentenceIndex != null && content.contentType === "NEWS" && capabilities.newsDirectRequests);
+  }
+
   async function getAnalysisCapabilities() {
-    if (workflow?.analysisScope !== null)
+    const userId = getAuthenticatedUserId();
+    const cached = readUserClientCache<AnalysisCapabilities>(
+      userId, cacheResources.analysisCapabilities, CLIENT_CACHE_LIVE_MAX_AGE_MS);
+    const capabilities = capabilitiesRef.current ??
+      (cached && (cached.analysisRequests === "CONFIGURED" || supportsNewsDirect(cached))
+        ? cached : await api.training.getAnalysisCapabilities());
+    const direct = supportsNewsDirect(capabilities);
+    if (!direct && workflow?.analysisScope !== null)
       await requireAnalysisScope(
         workflow?.analysisScope ??
           (courseId ||
@@ -604,22 +619,9 @@ export function RecordingPracticeSession({
             ? "COURSE"
             : "STANDALONE_AUDIO"),
       );
-    if (capabilitiesRef.current) return capabilitiesRef.current;
-    const userId = getAuthenticatedUserId();
-    const capabilities =
-      readUserClientCache<AnalysisCapabilities>(
-        userId,
-        cacheResources.analysisCapabilities,
-        CLIENT_CACHE_LIVE_MAX_AGE_MS,
-      ) ?? (await api.training.getAnalysisCapabilities());
-    writeUserClientCache(
-      userId,
-      cacheResources.analysisCapabilities,
-      capabilities,
-    );
     if (
       capabilities.recordingUpload !== "CONFIGURED" ||
-      capabilities.analysisRequests !== "CONFIGURED"
+      (!direct && capabilities.analysisRequests !== "CONFIGURED")
     ) {
       throw new PracticeInputError(
         "unsupported",
@@ -637,11 +639,27 @@ export function RecordingPracticeSession({
       );
     }
     capabilitiesRef.current = capabilities;
+    writeUserClientCache(userId, cacheResources.analysisCapabilities, capabilities);
     return capabilities;
   }
 
   async function getConsentInput() {
     return voiceProcessingConsentInput(await getAnalysisCapabilities());
+  }
+
+  async function submitRegisteredNews(attempt: TrainingRecoveryAttempt, capabilities: AnalysisCapabilities) {
+    if (!mountedRef.current || authEpochRef.current !== getAuthSessionVersion())
+      throw new DOMException("로그인이 변경되었습니다.", "AbortError");
+    const {sessionId, recordingId, source} = attempt.record;
+    if (sessionId == null || recordingId == null || !onAnalysisAdmitted)
+      throw new Error("뉴스 녹음 접수 정보를 찾을 수 없습니다.");
+    const owner = new AbortController();
+    analysisPollRef.current?.abort();
+    analysisPollRef.current = owner;
+    const admission = await submitNewsSentence(sessionId, recordingId, displayedContent.scriptText,
+      content.id, source?.blob, voiceProcessingConsentInput(capabilities), owner.signal);
+    if (mountedRef.current && !owner.signal.aborted && authEpochRef.current === getAuthSessionVersion())
+      onAnalysisAdmitted(admission);
   }
 
   async function startRecording() {
@@ -1025,6 +1043,10 @@ export function RecordingPracticeSession({
     setPhase("uploading");
     try {
       const existing = recovery.attempt.current;
+      if (existing?.record.newsDirect && existing.record.recordingId != null) {
+        await submitRegisteredNews(existing, await api.training.getAnalysisCapabilities());
+        return;
+      }
       if (existing?.record.sessionId != null) {
         checkingAvailability = false;
         // Existing work must remain readable even when admission/capability gates close.
@@ -1092,10 +1114,12 @@ export function RecordingPracticeSession({
             `녹음은 ${Math.floor(capabilities.maximumDurationMs / 1_000)}초 이내여야 합니다.`,
           );
         }
-        const prepared = await prepareAudioForAnalysis(
+        const prepared = await (supportsNewsDirect(capabilities)
+          ? prepareDirectAudio(recorder.blob).then(wav => ({...wav, mimeType: "audio/wav", extension: "wav"}))
+          : prepareAudioForAnalysis(
           recorder.blob,
           capabilities.acceptedAudioMimeTypes,
-        ).catch((reason: unknown) => {
+        )).catch((reason: unknown) => {
           throw new PracticeInputError(
             "preparation",
             reason instanceof Error
@@ -1147,6 +1171,11 @@ export function RecordingPracticeSession({
         })),
       );
       assertOwner();
+      if (supportsNewsDirect(capabilities)) {
+        await attempt.pinNewsDirect();
+        await submitRegisteredNews(attempt, capabilities);
+        return;
+      }
       const consent = await getConsentInput();
       assertOwner();
       waitingAnalysisRef.current = undefined;

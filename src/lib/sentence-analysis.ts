@@ -16,6 +16,7 @@ import type {
 } from "./sentence-sequence";
 import type { AnalysisResult } from "./api";
 import { assertSentenceSession } from "./sentence-sequence";
+import { awaitNewsResult } from "./news-direct";
 
 /** An admitted sentence is read/completed independently of the currently recording sentence. */
 export async function observeSentenceAnalysis(
@@ -30,6 +31,8 @@ export async function observeSentenceAnalysis(
   if (!active())
     throw new ApiError("요청을 취소했습니다.", 499, "REQUEST_ABORTED");
   assertSentenceSession(session, admission, item);
+  if (admission.directJobId && admission.directAttemptId)
+    return awaitNewsResult(admission, item.text, signal);
   let result = await waitForCanonicalResult({
     ...admission,
     signal,

@@ -35,6 +35,7 @@ type Command = {
 export type TrainingAttemptRecord = {
   version: 1;
   resultSchema: string;
+  newsDirect?: boolean;
   userId: string;
   scope: string;
   attemptId: string;
@@ -233,6 +234,11 @@ export class TrainingRecoveryAttempt {
     } finally {
       if (this.busy === pending) this.busy = undefined;
     }
+  }
+
+  async pinNewsDirect() {
+    this.record.newsDirect = true;
+    await this.persist();
   }
 
   async prepareRecording(

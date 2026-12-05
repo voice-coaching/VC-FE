@@ -7,6 +7,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { canonicalApi, canonicalDatabaseId } from "@/lib/api/canonical";
 import { getAuthSessionVersion, subscribeAuthSession } from "@/lib/api/client";
 import { canonicalPresentation } from "@/lib/canonical-presentation";
+import { readNewsStatus } from "@/lib/news-direct";
+import { directAnalysisPresentation } from "@/lib/direct-analysis-presentation";
 import { AnalysisView } from "@/components/analysis-view";
 import { AppShell } from "@/components/app-shell";
 import { ReferencePlayer } from "@/components/reference-player";
@@ -141,15 +143,23 @@ function HistoryDetail({ sessionId }: { sessionId: string }) {
           .catch(() => ({ saved: true }));
         if (!active()) return;
         if (!choice.saved) setTab("recording");
-        const result = choice.saved
-          ? await canonicalApi.get(
+        let result: AnalysisResult | null = null;
+        if (choice.saved && detail.analysis.newsDirect) {
+          const stored = await readNewsStatus(sessionId, controller.signal);
+          if (stored.state !== "COMPLETED" || !stored.result ||
+              String(stored.analysisId) !== String(detail.analysis.id) ||
+              String(stored.recordingId) !== String(detail.recording.id))
+            throw new Error("뉴스 문장과 저장된 분석 기록이 일치하지 않습니다.");
+          result = { ...directAnalysisPresentation(stored.result), id: detail.analysis.id };
+        } else if (choice.saved) {
+          result = canonicalPresentation(await canonicalApi.get(
               {
                 analysisId: canonicalDatabaseId(detail.analysis.id),
                 recordingId: canonicalDatabaseId(detail.recording.id),
               },
               controller.signal,
-            )
-          : null;
+            ));
+        }
         if (!active()) return;
         const content = await api.content.get(detail.content.id);
         if (!active()) return;
@@ -160,7 +170,7 @@ function HistoryDetail({ sessionId }: { sessionId: string }) {
           setBundle({
             detail,
             content: { ...content, scriptText: detail.content.scriptText },
-            result: result ? canonicalPresentation(result) : null,
+            result,
             segments: segmentPage.items,
           });
       } catch (reason) {
